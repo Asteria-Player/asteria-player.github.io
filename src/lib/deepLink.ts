@@ -8,7 +8,7 @@ export interface DeepLinkRequest {
 const URL_KEYS = ['url', 'src', 'media', 'play'];
 
 function paramsFor(href: string): { search: URLSearchParams; hash: URLSearchParams; parsed: URL } {
-  const base = typeof document !== 'undefined' ? document.baseURI : 'https://whwdzg.github.io/Asteria-Player/';
+  const base = typeof document !== 'undefined' ? document.baseURI : 'https://asteria-player.github.io/';
   const parsed = new URL(href, base);
   return {
     parsed,
@@ -17,7 +17,7 @@ function paramsFor(href: string): { search: URLSearchParams; hash: URLSearchPara
   };
 }
 
-/** Reads a whwdzg.github.io → Asteria player request from query or hash. */
+/** Reads an asteria-player.github.io → Asteria player request from query or hash. */
 export function parseDeepLink(href: string): DeepLinkRequest | null {
   const { search, hash } = paramsFor(href);
   const get = (key: string): string | null => search.get(key) ?? hash.get(key);

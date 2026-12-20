@@ -1,12 +1,12 @@
 {
   "name": "Asteria Player",
   "short_name": "Asteria",
-  "id": "/Asteria-Player/",
+  "id": "/",
   "description": "Fluent Design web player for music and video with lyrics, subtitles and danmaku.",
   "lang": "zh-CN",
   "dir": "ltr",
-  "start_url": "/Asteria-Player/",
-  "scope": "/Asteria-Player/",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "display_override": [
     "window-controls-overlay",

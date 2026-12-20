@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { clearDeepLink, parseDeepLink } from './deepLink';
 
-const base = 'https://whwdzg.github.io/Asteria-Player/';
+const base = 'https://asteria-player.github.io/';
 
 describe('Asteria deep links', () => {
   it('reads URL and kind from the query string', () => {
     const href = `${base}?url=${encodeURIComponent('https://cdn.example/song.mp3')}&kind=audio&theme=dark`;
     expect(parseDeepLink(href)).toEqual({ url: 'https://cdn.example/song.mp3', kind: 'audio' });
-    expect(clearDeepLink(href)).toBe('/Asteria-Player/?theme=dark');
+    expect(clearDeepLink(href)).toBe('/?theme=dark');
   });
 
   it('supports hash parameters and ignores unsafe protocols', () => {

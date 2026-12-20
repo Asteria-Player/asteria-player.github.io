@@ -1,7 +1,7 @@
 {
   "name": "asteria-player",
   "private": true,
-  "version": "0.10.14",
+  "version": "0.10.15",
   "type": "module",
   "description": "A Fluent Design web player for music and video",
   "scripts": {
@@ -35,5 +35,10 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "homepage": "https://asteria-player.github.io/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Asteria-Player/asteria-player.github.io.git"
   }
 }

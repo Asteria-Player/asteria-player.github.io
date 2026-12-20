@@ -171,7 +171,7 @@ npm run preview
 2. 推送到 `main`，或在 Actions 页面手动运行 **Deploy to GitHub Pages**。
 3. 工作流会安装依赖、构建、运行测试、上传 `dist/` 并部署。
 
-部署地址通常是 `https://<user>.github.io/<repo>/`。项目使用相对 `base: './'`，已验证在仓库子路径 `/Asteria-Player/` 下资源、manifest、Service Worker scope 与离线缓存均正常；无需修改仓库名或 base。
+线上地址：<https://asteria-player.github.io/>。项目使用相对 `base: './'`，已在组织根页面路径 `/` 下验证资源、manifest（`id`/`start_url`/`scope` 均为 `/`）、Service Worker scope 与离线缓存。
 
 - Node 版本由 `.nvmrc` 固定为 22，工作流使用 Node 22。
 - `dist/.nojekyll` 由工作流生成，避免 GitHub Pages 的 Jekyll 处理。
@@ -210,7 +210,7 @@ ASS / SSA / XML 导入后一律进入弹幕层，不会出现在字幕语言选�
 - **暂不支持** B 站列表 / 空间 / 收藏夹 / 合集链接以及 `b23.tv` 短链接，这些接口需要更复杂的签名或重定向处理；请粘贴单个视频或 BV/AV 编号。
 - B 站搜索、视频信息、播放地址、字幕与弹幕接口按 [realysy/bili-apis](https://github.com/realysy/bili-apis) 文档实现，并加入 WBI 签名与无签名回退。在线链接导入的标题来自 URL 或 B 站元数据；B 站导入抓取的字幕与弹幕随当前会话条目保留。
 - 与本地文件一样，在线链接条目只保存在当前会话，刷新页面后需要重新导入；代理、设置与播放序列仍会持久化。
-- 支持主站正文播放器的深链：`https://whwdzg.github.io/Asteria-Player/?url=<媒体地址>&kind=audio|video`。打开子站后自动导入并尝试播放；浏览器阻止自动播放时，首次点击/按键会补播。导入成功后清理深链参数，保留其他查询参数。也兼容 `#url=...&kind=...`、`src`/`media`/`play` 和 `type` 别名。
+- 支持主站正文播放器的深链：`https://asteria-player.github.io/?url=<媒体地址>&kind=audio|video`。打开子站后自动导入并尝试播放；浏览器阻止自动播放时，首次点击/按键会补播。导入成功后清理深链参数，保留其他查询参数。也兼容 `#url=...&kind=...`、`src`/`media`/`play` 和 `type` 别名。
 
 ### 歌词规范
 
