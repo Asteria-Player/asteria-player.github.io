@@ -1,7 +1,7 @@
 {
   "name": "asteria-player",
   "private": true,
-  "version": "0.10.15",
+  "version": "0.10.16",
   "type": "module",
   "description": "A Fluent Design web player for music and video",
   "scripts": {

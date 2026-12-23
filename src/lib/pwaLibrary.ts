@@ -54,6 +54,19 @@ export function isPwaStandalone(): boolean {
 }
 
 const pendingFileHandles = new Map<string, LocalFileHandle>();
+const pendingFileListeners = new Set<() => void>();
+const storedRecords = new Map<string, StoredTrack>();
+const hydratedTrackIds = new Set<string>();
+let restorationOrder: string[] = [];
+
+function notifyPendingFiles(): void {
+  for (const listener of pendingFileListeners) listener();
+}
+
+export function subscribePendingLocalFiles(listener: () => void): () => void {
+  pendingFileListeners.add(listener);
+  return () => pendingFileListeners.delete(listener);
+}
 
 let databasePromise: Promise<IDBDatabase> | null = null;
 
@@ -127,7 +140,10 @@ async function persistTrack(track: Track): Promise<void> {
 
 async function deleteTrack(id: string): Promise<void> {
   pendingFileHandles.delete(id);
+  storedRecords.delete(id);
+  hydratedTrackIds.delete(id);
   forgetTrackFileHandle(id);
+  notifyPendingFiles();
   const db = await openDatabase();
   const transaction = db.transaction(TRACK_STORE, 'readwrite');
   transaction.objectStore(TRACK_STORE).delete(id);
@@ -157,6 +173,88 @@ async function saveSession(): Promise<void> {
   });
 }
 
+function needsFileRead(record: StoredTrack): boolean {
+  return Boolean(record.mediaHandle || record.media);
+}
+
+
+async function readStoredRecordSource(record: StoredTrack): Promise<string> {
+  if (record.mediaHandle) {
+    try {
+      const src = URL.createObjectURL(await record.mediaHandle.getFile());
+      rememberTrackFileHandle(record.id, record.mediaHandle);
+      return src;
+    } catch {
+      if (record.media) {
+        return URL.createObjectURL(record.media);
+      }
+      // Keep the playlist entry even when Chromium needs a fresh read
+      // permission after a PWA restart. The first gesture reconnects it.
+      rememberTrackFileHandle(record.id, record.mediaHandle);
+      pendingFileHandles.set(record.id, record.mediaHandle);
+      notifyPendingFiles();
+      return '';
+    }
+  }
+  if (record.media) return URL.createObjectURL(record.media);
+  return record.track.src ?? '';
+}
+
+function coverForRecord(record: StoredTrack, hydrate: boolean): string | undefined {
+  if (!record.coverBlob) return record.track.cover;
+  return hydrate ? URL.createObjectURL(record.coverBlob) : undefined;
+}
+
+function trackFromRecord(record: StoredTrack, src: string, cover: string | undefined): Track {
+  return { ...record.track, src, cover };
+}
+
+async function hydrateStoredRecord(id: string): Promise<string | null> {
+  const record = storedRecords.get(id);
+  if (!record) return null;
+  const src = needsFileRead(record) ? await readStoredRecordSource(record) : (record.track.src ?? '');
+  const cover = coverForRecord(record, true);
+  const state = useLibraryStore.getState();
+  if (state.tracks.some((track) => track.id === id)) {
+    const patch: Partial<Track> = {};
+    if (src) patch.src = src;
+    if (record.coverBlob) patch.cover = cover;
+    if (Object.keys(patch).length) state.updateTrack(id, patch);
+  }
+  hydratedTrackIds.add(id);
+  return src || null;
+}
+
+function nextIdle(): Promise<void> {
+  return new Promise((resolve) => {
+    const idle = (window as Window & { requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number }).requestIdleCallback;
+    if (idle) idle(() => resolve(), { timeout: 250 });
+    else window.setTimeout(resolve, 0);
+  });
+}
+
+/** Hydrates the remaining local files after the initial current±10 window. */
+export async function hydrateRemainingPwaLibrary(): Promise<void> {
+  const ids = restorationOrder.filter((id) => {
+    const record = storedRecords.get(id);
+    return Boolean(record && needsFileRead(record) && !hydratedTrackIds.has(id));
+  });
+  for (let index = 0; index < ids.length; index += 4) {
+    await Promise.all(ids.slice(index, index + 4).map((id) => hydrateStoredRecord(id)));
+    if (index + 4 < ids.length) await nextIdle();
+  }
+}
+
+/** On-demand fallback when a user selects a track outside the initial window. */
+export async function hydrateTrackSource(id: string): Promise<string | null> {
+  const existing = useLibraryStore.getState().tracks.find((track) => track.id === id);
+  if (existing?.src) return existing.src;
+  const record = storedRecords.get(id);
+  if (!record) return null;
+  if (needsFileRead(record) && !hydratedTrackIds.has(id)) await hydrateStoredRecord(id);
+  return useLibraryStore.getState().tracks.find((track) => track.id === id)?.src || null;
+}
+
 /** Restore session-only tracks from IndexedDB when the app is running as a PWA. */
 export async function restorePwaLibrary(): Promise<RestoredPwaLibrary | null> {
   if (!isPwaStandalone()) return null;
@@ -169,39 +267,49 @@ export async function restorePwaLibrary(): Promise<RestoredPwaLibrary | null> {
     const sessionRequest = transaction.objectStore(META_STORE).get(SESSION_KEY) as IDBRequest<StoredSession | undefined>;
     const records = await requestResult(tracksRequest);
     const session = await requestResult(sessionRequest);
+    if (!records.length) return null;
+
+    storedRecords.clear();
+    hydratedTrackIds.clear();
+    pendingFileHandles.clear();
+    for (const record of records) {
+      storedRecords.set(record.id, record);
+      if (record.mediaHandle) rememberTrackFileHandle(record.id, record.mediaHandle);
+    }
+
+    const queueOrder = session?.queue?.length ? session.queue : records.map((record) => record.id);
+    const order = [...new Set([...queueOrder, ...records.map((record) => record.id)])];
+    restorationOrder = order;
+    const currentId = session?.currentId ?? null;
+    const currentIndex = currentId ? order.indexOf(currentId) : -1;
+    const priority = new Set(currentIndex >= 0
+      ? order.slice(Math.max(0, currentIndex - 10), currentIndex + 11)
+      : order.slice(0, 11));
+    if (currentId) priority.add(currentId);
+
+    const byId = new Map(records.map((record) => [record.id, record]));
+    const restoredById = new Map<string, Track>();
+    await Promise.all([...priority].map(async (id) => {
+      const record = byId.get(id);
+      if (!record) return;
+      const src = needsFileRead(record) ? await readStoredRecordSource(record) : (record.track.src ?? '');
+      restoredById.set(id, trackFromRecord(record, src, coverForRecord(record, true)));
+      hydratedTrackIds.add(id);
+    }));
+
     const tracks: Track[] = [];
     for (const record of records) {
-      let src = '';
-      let needsPermission = false;
-      if (record.mediaHandle) {
-        try {
-          // Read the real file on demand; no media copy is stored in IndexedDB.
-          src = URL.createObjectURL(await record.mediaHandle.getFile());
-          rememberTrackFileHandle(record.id, record.mediaHandle);
-        } catch {
-          if (record.media) {
-            src = URL.createObjectURL(record.media);
-          } else {
-            // Keep the playlist entry even when Chromium needs a fresh read
-            // permission after a PWA restart. The first gesture reconnects it.
-            rememberTrackFileHandle(record.id, record.mediaHandle);
-            pendingFileHandles.set(record.id, record.mediaHandle);
-            needsPermission = true;
-          }
-        }
-      } else if (record.media) {
-        src = URL.createObjectURL(record.media);
+      const restored = restoredById.get(record.id);
+      if (restored) {
+        tracks.push(restored);
       } else {
-        src = record.track.src ?? '';
+        tracks.push(trackFromRecord(
+          record,
+          needsFileRead(record) ? '' : (record.track.src ?? ''),
+          coverForRecord(record, false),
+        ));
       }
-      if (!src && !needsPermission) continue;
-      tracks.push({
-        ...record.track,
-        src,
-        cover: record.coverBlob ? URL.createObjectURL(record.coverBlob) : record.track.cover,
-      });
     }
-    if (!tracks.length) return null;
     return { tracks, session: session ?? null };
   } catch (error) {
     console.warn('PWA library restore failed', error);
@@ -243,6 +351,8 @@ export async function resolvePendingLocalFileHandles(): Promise<string[]> {
       }
       useLibraryStore.getState().updateTrack(id, { src: URL.createObjectURL(file) });
       pendingFileHandles.delete(id);
+      hydratedTrackIds.add(id);
+      notifyPendingFiles();
       restored.push(id);
     } catch {
       // Keep the entry pending so another gesture can retry.

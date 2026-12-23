@@ -236,8 +236,21 @@ export class PlayerEngine {
   }
 
   load(track: Track, options: { autoplay?: boolean; position?: number } = {}): void {
-    // A restored local handle may still be waiting for read permission.
-    if (!track.src) return;
+    // A restored local handle may still be outside the initial hydration
+    // window (or waiting for read permission). Resolve it when selected.
+    if (!track.src) {
+      if (track.source === 'local') {
+        void import('../lib/pwaLibrary')
+          .then(({ hydrateTrackSource }) => hydrateTrackSource(track.id))
+          .then((src) => {
+            if (!src) return;
+            const next = useLibraryStore.getState().tracks.find((item) => item.id === track.id);
+            if (next?.src) this.load(next, options);
+          })
+          .catch(() => undefined);
+      }
+      return;
+    }
     this.initialize();
     const element = this.elementFor(track);
     if (!element) return;

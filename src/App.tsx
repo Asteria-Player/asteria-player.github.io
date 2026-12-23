@@ -33,7 +33,7 @@ import { useI18n } from './i18n/I18nProvider';
 import { loadDemoLibrary } from './lib/demo';
 import { getDemoPreference, hasUsedApp, markAppUsed, setDemoPreference } from './lib/demoPreference';
 import { findUnreadableTracks } from './lib/mediaIntegrity';
-import { isPwaStandalone, pendingLocalFileCount, resolvePendingLocalFileHandles, restorePwaLibrary, startPwaLibraryPersistence } from './lib/pwaLibrary';
+import { hydrateRemainingPwaLibrary, isPwaStandalone, pendingLocalFileCount, resolvePendingLocalFileHandles, restorePwaLibrary, startPwaLibraryPersistence, subscribePendingLocalFiles } from './lib/pwaLibrary';
 import { isMicrosoftStoreRecommended } from './lib/pwaStore';
 import { coverThemeColor, NEUTRAL_PLAYER_ACCENT } from './lib/coverTheme';
 import { clamp } from './lib/format';
@@ -328,6 +328,9 @@ export default function App(): React.ReactElement {
             player.ensureCurrent();
           }
           setBootReady(true);
+          // The current track and its ±10 neighbours are already hydrated;
+          // finish the rest without delaying the first interactive frame.
+          window.setTimeout(() => { void hydrateRemainingPwaLibrary(); }, 0);
           window.setTimeout(() => {
             void findUnreadableTracks(restored.tracks.filter((track) => Boolean(track.src)), { timeout: 3000, concurrency: 2 })
               .then((invalid) => {
@@ -391,6 +394,10 @@ export default function App(): React.ReactElement {
       window.addEventListener('keydown', resumeAfterGesture, { once: true });
     });
   }, [bootReady, importUrls]);
+
+  useEffect(() => subscribePendingLocalFiles(() => {
+    setLocalFilesPending(pendingLocalFileCount() > 0);
+  }), []);
 
   useEffect(() => {
     if (!bootReady || !localFilesPending) return;
